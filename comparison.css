@@ -1,0 +1,67 @@
+[hidden] { display: none !important; }
+.mode-heading, .comparison-actions { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.mode-options { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1.25rem; }
+.mode-options label { display: flex; gap: .75rem; align-items: flex-start; border: 1px solid #cbd5e1; border-radius: .75rem; padding: 1rem; cursor: pointer; }
+.mode-options label:has(input:checked) { border-color: #9f2241; background: #fbf3f5; box-shadow: inset 0 0 0 1px #9f2241; }
+.mode-options input { accent-color: #9f2241; margin-top: .3rem; }
+.mode-options strong, .mode-options small { display: block; }
+.mode-options small { color: #64748b; font-size: .875rem; margin-top: .35rem; line-height: 1.5; }
+.comparison-button { display: inline-flex; align-items: center; justify-content: center; border: 1px solid #691c32; border-radius: .5rem; padding: .6rem .9rem; background: #691c32; color: #fff; font-size: .875rem; font-weight: 600; cursor: pointer; line-height: 1.4; }
+.comparison-button.secondary { background: #fff; color: #691c32; border-color: #cbb9bf; }
+.comparison-button:hover { filter: brightness(.94); }
+.comparison-button:disabled { opacity: .5; cursor: wait; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible, label[for="importAnalysis"]:focus-within { outline: 3px solid #bc955c; outline-offset: 3px; }
+.comparison-controls { display: grid; grid-template-columns: minmax(0, 20rem) auto; justify-content: start; align-items: end; gap: 1.25rem; margin: 1.25rem 0 1rem; }
+.comparison-controls label, .comparison-label, .analysis-form label { display: block; font-size: .875rem; font-weight: 700; margin-bottom: .4rem; }
+.comparison-controls select, .analysis-form input, .analysis-form textarea { display: block; width: 100%; border: 1px solid #cbd5e1; border-radius: .6rem; padding: .65rem; background: #f8fafc; font-size: 1rem; }
+.comparison-help { font-size: .875rem; color: #556070; line-height: 1.65; margin-top: .5rem; overflow-wrap: anywhere; }
+.comparison-help a, .comparison-notice a { color: #691c32; text-decoration: underline; }
+.comparison-notice { background: #f1f5f9; border-left: 3px solid #bc955c; border-radius: .35rem; padding: .85rem 1rem; font-size: .875rem; line-height: 1.6; }
+.comparison-notice[data-state="error"] { background: #fff1f2; border-color: #be123c; color: #881337; }
+.comparison-notice[data-state="success"] { background: #ecfdf5; border-color: #047857; color: #065f46; }
+.summary-grid, .comparison-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
+.comparison-summary { padding: 1.25rem; }
+.summary-grid article, .comparison-summary article { padding: 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: .75rem; }
+.comparison-summary article:last-child { background: #f9f1f4; border-color: #d5b4bf; }
+.summary-grid span, .comparison-summary span { display: block; font-size: .875rem; color: #556070; }
+.summary-grid strong, .comparison-summary strong { display: block; font-size: clamp(1.2rem, 2vw, 1.7rem); color: #691c32; margin: .5rem 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.summary-total-heading, .summary-month { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.summary-month { border-top: 1px solid #e2e8f0; margin-top: .75rem; padding-top: .5rem; }
+.summary-month span:last-child { color: #691c32; font-weight: 600; }
+.comparison-table-scroll { overflow-x: auto; }
+.honorarios-table { width: 100%; border-collapse: collapse; font-family: 'Inter', sans-serif; font-size: .875rem; font-variant-numeric: tabular-nums; }
+.honorarios-table caption { text-align: left; padding: .5rem 1.25rem 1rem; font-size: .875rem; color: #556070; }
+.honorarios-table th { background: #691c32; color: #fff; text-align: center; padding: .85rem; font-weight: 700; min-width: 7rem; }
+.honorarios-table tbody { background: #fff; }
+.honorarios-table td { padding: .85rem; text-align: right; border-bottom: 1px solid #e2e8f0; white-space: nowrap; font-weight: 400; }
+.honorarios-table th:first-child, .honorarios-table td:first-child { min-width: 10rem; }
+.honorarios-table td:first-child { text-align: left; }
+.honorarios-table td.quantity-cell { text-align: center; }
+.honorarios-table tbody tr:nth-child(even) { background: #f8fafc; }
+.honorarios-table td small { display: block; font-size: .8rem; font-weight: 400; color: #64748b; white-space: normal; }
+.comparison-table tbody td[colspan] { padding: 1.25rem 1rem; text-align: center; white-space: normal; font-family: 'Inter', sans-serif; font-weight: 400; color: #64748b; }
+.comparison-table tfoot { font-weight: 700; color: #691c32; background: #f1e7eb; }
+.comparison-table tfoot td { font-weight: 700; }
+.comparison-table td.delta-up { color: #9f2241; font-weight: 700; }
+.comparison-table td.delta-down { color: #047857; font-weight: 700; }
+.analysis-form { display: grid; gap: 1rem; margin-top: 1rem; }
+.analysis-form .comparison-actions { justify-content: flex-start; }
+.analysis-comments { margin: 1.5rem 0; display: grid; gap: .75rem; }
+.analysis-comments article { padding: 1rem; border: 1px solid #e2e8f0; border-radius: .75rem; }
+.analysis-comments article p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .75rem 0; line-height: 1.6; }
+.analysis-comments article small { color: #64748b; font-size: .8rem; }
+.analysis-comments .comparison-actions { justify-content: flex-start; gap: .5rem; }
+#analysisStorageStatus[data-state="error"] { color: #9f2241; }
+@media (max-width: 700px) {
+  .mode-options, .comparison-controls, .summary-grid, .comparison-summary { grid-template-columns: 1fr; }
+  .mode-heading { align-items: flex-start; }
+  header .no-print { flex-wrap: wrap; }
+}
+@media print {
+  .report-analysis { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+  .report-analysis article { margin-bottom: 4mm; }
+  .report-comparison-table { font-size: 7pt; table-layout: auto; }
+  .report-comparison-table td { white-space: normal; }
+  .report-comparison-table thead { display: table-header-group; }
+  .report-comparison-table tfoot { display: table-row-group; }
+}

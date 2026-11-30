@@ -1,12 +1,15 @@
 /* ExcelJS is vendored under vendor/ with its MIT license. */
 function getExcelReportData() {
+  const organization = getOrganizationValue();
   return {
     startDate: document.getElementById('startDate').value,
     endDate: document.getElementById('endDate').value,
     days: calculatedDays,
-    organization: getOrganizationValue(),
+    organization,
+    acronym: organizationAcronyms.get(normalizeOrganizationName(organization)) || '',
     funding: getFundingValue(),
     validatedBy: document.getElementById('validatedBy').value.trim(),
+    signatureName: document.getElementById('signatureName')?.value.trim() || '',
     generatedAt: new Date(),
     levels: levelsData.map((item, index) => ({ ...item, quantity: quantities[index] || 0 }))
       .filter(item => item.quantity > 0)
@@ -79,7 +82,12 @@ function buildExcelWorkbook(data = getExcelReportData()) {
   sheet.getCell('F7').alignment = { horizontal: 'right', vertical: 'middle' };
   metadata(8, 'Validó por', data.validatedBy);
   metadata(9, 'Elaboración', new Intl.DateTimeFormat('es-MX', { dateStyle: 'long', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(generatedAt) + ' (Ciudad de México)');
-  sheet.getRow(10).height = 9;
+  const signatureName = String(data.signatureName || '').trim();
+  if (signatureName) {
+    metadata(10, 'Nombre de quien firma', signatureName);
+    sheet.getCell('A10').alignment = { vertical: 'middle', wrapText: true };
+    sheet.getRow(10).height = Math.max(32, Math.ceil(signatureName.length / 100) * 16 + 8);
+  } else sheet.getRow(10).height = 9;
   mergeText('A11:F11', 'Niveles seleccionados', { font: { bold: true, color: { argb: color.guinda } } });
   sheet.getRow(12).values = ['Nivel', 'Monto mensual base', 'Tarifa diaria\n(Base / 30)', 'Cantidad de folios', 'Costo diario\npor folios', 'Subtotal de la\ntemporalidad'];
   sheet.getRow(12).height = 36;
@@ -157,7 +165,7 @@ async function exportExcel() {
     objectURL = URL.createObjectURL(new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
     const link = document.createElement('a');
     link.href = objectURL;
-    link.download = `Honorarios_DGDYPO_${data.startDate}_a_${data.endDate}.xlsx`;
+    link.download = getReportFileName('xlsx', data);
     document.body.appendChild(link);
     link.click();
     link.remove();

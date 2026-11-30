@@ -7,6 +7,7 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'calculadora_de_honorarios_por_temporalidad_cdmx.html'), 'utf8');
 const elements = new Map();
+const recordedDownloads = [];
 class Element {
   constructor(tagName = 'div') {
     this.tagName = tagName;
@@ -20,10 +21,11 @@ class Element {
   set id(value) { this._id = value; elements.set(value, this); }
   get id() { return this._id; }
   setAttribute() {}
+  removeAttribute() {}
   appendChild(child) { this.children.push(child); return child; }
   querySelector() { return null; }
   remove() {}
-  click() {}
+  click() { if (this.tagName === 'a') recordedDownloads.push({ href: this.href, download: this.download }); }
 }
 const document = {
   body: new Element('body'),
@@ -41,6 +43,7 @@ const context = vm.createContext({
 context.window = context;
 context.addEventListener = () => {};
 context.print = () => {};
+context.alert = message => { throw Error(`Unexpected export alert: ${message}`); };
 for (const match of source.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)) {
   const src = match[1].match(/\bsrc\s*=\s*["']([^"']+)["']/)?.[1];
   if (!src) new vm.Script(match[2]).runInContext(context);
@@ -75,8 +78,9 @@ function setup(quantities, options = {}) {
   get('organizationFallback').value = options.fallback || '';
   get('fundingType').value = options.funding || 'FISCALES';
   get('fundingOther').value = options.other || '';
-  get('validatedBy').value = options.validator || 'MUESTRA DE VALIDACIÓN';
-  evaluate(`quantities = ${JSON.stringify(quantities)}; showZeroRows = true; calculateDays();`);
+  get('validatedBy').value = options.validator ?? 'MUESTRA DE VALIDACIÓN';
+  get('signatureName').value = options.signatureName ?? '';
+  evaluate(`quantities = ${JSON.stringify(quantities)}; calculateDays();`);
 }
 
 function checkPdf(quantities, options = {}) {
@@ -104,11 +108,73 @@ function checkPdf(quantities, options = {}) {
   assert.ok(Math.abs(pdf.internal.pageSize.getHeight() - 279.4) < .01, 'Letter height');
   // A one-page file can still have clipped text: check the emitted text baselines.
   const commands = pdf.internal.pages[1].join('\n');
-  for (const match of commands.matchAll(/([-\d.]+) ([-\d.]+) Td/g)) {
-    const baseline = Number(match[2]);
-    assert.ok(baseline >= 25 && baseline <= 792, `PDF text baseline inside Letter page: ${baseline}`);
-  }
+  checkTextBaselines(commands);
   return { html, totals, days, pdf };
+}
+
+function checkTextBaselines(commands) {
+  // Ignore string contents so text such as "Td" cannot be mistaken for an operator.
+  let operators = '';
+  for (let index = 0; index < commands.length; index++) {
+    const char = commands[index];
+    if (char === '(') {
+      let depth = 1;
+      while (depth && ++index < commands.length) {
+        if (commands[index] === '\\') index++;
+        else if (commands[index] === '(') depth++;
+        else if (commands[index] === ')') depth--;
+      }
+      operators += ' () ';
+    } else if (char === '<' && commands[index + 1] !== '<') {
+      while (++index < commands.length && commands[index] !== '>') {}
+      operators += ' <> ';
+    } else if (char === '%') {
+      while (index < commands.length && commands[index] !== '\n' && commands[index] !== '\r') index++;
+      operators += '\n';
+    } else operators += char;
+  }
+  let lineMatrix = [1, 0, 0, 1, 0, 0], matrix = lineMatrix.slice(), leading = 0, insideText = false, count = 0;
+  let operands = [];
+  function translate(tx, ty) {
+    lineMatrix = [...lineMatrix.slice(0, 4), lineMatrix[4] + tx * lineMatrix[0] + ty * lineMatrix[2], lineMatrix[5] + tx * lineMatrix[1] + ty * lineMatrix[3]];
+    matrix = lineMatrix.slice();
+  }
+  for (const token of operators.match(/[+-]?(?:\d+\.?\d*|\.\d+)|[A-Za-z][A-Za-z0-9*]*/g) || []) {
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(token)) { operands.push(Number(token)); continue; }
+    if (token === 'BT') { insideText = true; lineMatrix = [1, 0, 0, 1, 0, 0]; matrix = lineMatrix.slice(); }
+    else if (token === 'ET') insideText = false;
+    else if (token === 'TL') leading = operands.at(-1);
+    else if (token === 'Tm') { lineMatrix = operands.slice(-6); matrix = lineMatrix.slice(); }
+    else if (token === 'Td' || token === 'TD') {
+      const [tx, ty] = operands.slice(-2);
+      if (token === 'TD') leading = -ty;
+      translate(tx, ty);
+    } else if (token === 'T*') translate(0, -leading);
+    else if ((token === 'Tj' || token === 'TJ') && insideText) {
+      const baseline = matrix[5];
+      assert.ok(Number.isFinite(baseline) && baseline >= 25 && baseline <= 792, `PDF text baseline inside Letter page: ${baseline}`);
+      count++;
+    }
+    operands = [];
+  }
+  assert.ok(count > 0, 'PDF baseline check found rendered text');
+}
+
+function checkDefaultLevelVisibility() {
+  const previousQuery = document.querySelector;
+  const rows = levels.map(() => ({ hidden: true, querySelector() { return null; } }));
+  document.querySelector = selector => {
+    const match = selector.match(/^tr\[data-index="(\d+)"\]$/);
+    return match ? rows[Number(match[1])] || null : null;
+  };
+  try {
+    setup(levels.map(() => 0));
+    assert.equal(rows.length, 12);
+    assert.ok(rows.every(row => row.hidden === false), 'All twelve levels remain visible with zero folios');
+    setup(selected);
+    assert.ok(rows.every(row => row.hidden === false), 'Editing folios keeps all twelve levels available');
+    assert.ok(!/id="toggleZeroRows"/.test(source), 'No extra toggle is needed to capture a new level');
+  } finally { document.querySelector = previousQuery; }
 }
 
 function previewJson(sheet) {
@@ -199,6 +265,7 @@ function checkWorkbook(sheet, quantities) {
 
 async function checkExcel(quantities, options = {}) {
   setup(quantities, options);
+  assert.equal(evaluate('getExcelReportData().signatureName'), (options.signatureName || '').trim());
   const workbook = evaluate('buildExcelWorkbook(getExcelReportData())');
   const sheet = workbook.worksheets[0];
   checkWorkbook(sheet, quantities);
@@ -206,6 +273,20 @@ async function checkExcel(quantities, options = {}) {
   const reopened = new context.ExcelJS.Workbook();
   await reopened.xlsx.load(buffer);
   checkWorkbook(reopened.worksheets[0], quantities);
+  const savedSheet = reopened.worksheets[0];
+  const signature = (options.signatureName || '').trim();
+  assert.equal(savedSheet.getCell('B8').value, options.validator === '' ? 'Sin especificar' : options.validator || 'MUESTRA DE VALIDACIÓN', 'Validator remains independent in row 8');
+  if (signature) {
+    assert.equal(savedSheet.getCell('A10').value, 'Nombre de quien firma');
+    assert.equal(savedSheet.getCell('B10').value, signature, 'Signature name persists as literal text');
+    assert.equal(savedSheet.getCell('B10').type, context.ExcelJS.ValueType.String);
+    assert.equal(savedSheet.getCell('B10').alignment.wrapText, true);
+    assert.ok(savedSheet.getRow(10).height >= 32, 'Signature name and wrapped label have enough vertical space');
+  } else {
+    assert.equal(savedSheet.getCell('A10').value, null, 'Empty signature preserves the original spacer');
+    assert.equal(savedSheet.getRow(10).height, 9);
+  }
+  assert.equal(savedSheet.getCell('A12').value, 'Nivel', 'Signature metadata does not move the table header');
   return { workbook: reopened, sheet: reopened.worksheets[0], buffer: Buffer.from(buffer) };
 }
 
@@ -226,33 +307,56 @@ async function checkPDFFileNames(samples, output) {
     assert.equal(evaluate('organizationAcronyms.get(normalizeOrganizationName("Organismo multilínea"))'), 'OML');
     assert.equal(evaluate('organizationAcronyms.get(normalizeOrganizationName("Duplicado de prueba"))'), 'DUP', 'blank duplicate cannot erase acronym');
     const jefatura = 'Jefatura de Gobierno de la Ciudad de México';
-    setup(selected, { organization: jefatura });
+    setup(selected, { organization: jefatura, start: '2027-01-01', end: '2027-12-29' });
     const name = evaluate('getPDFFileName()');
-    assert.equal(name, 'Honorarios_JGCDMX_10_Folios_FISCALES_$5,365,853.33_del_2026-01-01_al_2026-12-29.pdf');
+    assert.equal(name, 'JGCDMX 10 Folios FISCALES_$5,365,853.33_del 01-01-2027 al 29-12-2027.pdf');
+    const excelName = evaluate("getReportFileName('xlsx',getExcelReportData())");
+    assert.equal(excelName, name.replace(/\.pdf$/, '.xlsx'), 'PDF and Excel use the same snapshot-derived base name');
+    const originalPDFBuilder = context.buildPDFReport;
+    const capturedPDFNames = [];
+    context.buildPDFReport = () => {
+      const doc = originalPDFBuilder();
+      doc.save = filename => { capturedPDFNames.push(filename); return doc; };
+      return doc;
+    };
+    try { evaluate('downloadPDF()'); }
+    finally { context.buildPDFReport = originalPDFBuilder; }
+    assert.deepEqual(capturedPDFNames, [name], 'The actual PDF download sends the shared filename to jsPDF');
+    const downloadsBefore = recordedDownloads.length;
+    await evaluate('exportExcel()');
+    assert.equal(recordedDownloads.length, downloadsBefore + 1, 'The actual Excel exporter creates one download');
+    assert.equal(recordedDownloads.at(-1).download, excelName, 'The actual Excel download uses the shared filename');
+    context.filenameSnapshot = evaluate('getExcelReportData()');
     if (samples) fs.writeFileSync(path.join(output, name), Buffer.from(evaluate('buildPDFReport().output("arraybuffer")')));
     get('organization').value = 'Agencia Digital de Innovación Pública de la Ciudad de México';
-    assert.ok(evaluate('getPDFFileName()').startsWith('Honorarios_ADIP_'), 'switching organization changes acronym');
+    assert.ok(evaluate('getPDFFileName()').startsWith('ADIP 10 Folios '), 'switching organization changes acronym');
+    assert.equal(evaluate("getReportFileName('xlsx',filenameSnapshot)"), excelName, 'A captured export snapshot is independent of later DOM edits');
+    delete context.filenameSnapshot;
     setup(selected, { organization: jefatura, start: '2026-03-15', end: '2026-04-14' });
-    assert.equal(evaluate('getPDFFileName()'), 'Honorarios_JGCDMX_10_Folios_FISCALES_$448,400.00_del_2026-03-15_al_2026-04-14.pdf');
+    assert.equal(evaluate('getPDFFileName()'), 'JGCDMX 10 Folios FISCALES_$448,400.00_del 15-03-2026 al 14-04-2026.pdf');
     setup(levels.map(() => 0), { organization: jefatura });
-    assert.equal(evaluate('getPDFFileName()'), 'Honorarios_JGCDMX_0_Folios_FISCALES_$0.00_del_2026-01-01_al_2026-12-29.pdf');
+    assert.equal(evaluate('getPDFFileName()'), 'JGCDMX 0 Folios FISCALES_$0.00_del 01-01-2026 al 29-12-2026.pdf');
     setup(selected, { organization: jefatura, funding: 'PROPIOS' });
-    assert.ok(evaluate('getPDFFileName()').includes('_10_Folios_PROPIOS_$5,365,853.33_'));
+    assert.ok(evaluate('getPDFFileName()').includes(' 10 Folios PROPIOS_$5,365,853.33_'));
     setup(selected, { organization: jefatura, funding: 'OTRO', other: 'ÁREAS / "PROPIAS": <>?*' });
-    assert.ok(evaluate('getPDFFileName()').includes('_10_Folios_AREAS_PROPIAS_$5,365,853.33_'), 'custom financing text is sanitized');
+    assert.ok(evaluate('getPDFFileName()').includes(' 10 Folios AREAS_PROPIAS_$5,365,853.33_'), 'custom financing text is sanitized');
     get('fundingType').value = '';
-    assert.ok(evaluate('getPDFFileName()').includes('_10_Folios_Sin_financiamiento_'));
+    assert.ok(evaluate('getPDFFileName()').includes(' 10 Folios SIN_FINANCIAMIENTO_'));
     const increased = [...selected]; increased[0]++;
     setup(increased, { organization: jefatura, funding: 'PROPIOS' });
-    assert.equal(evaluate('getPDFFileName()'), 'Honorarios_JGCDMX_11_Folios_PROPIOS_$6,374,643.33_del_2026-01-01_al_2026-12-29.pdf');
+    assert.equal(evaluate('getPDFFileName()'), 'JGCDMX 11 Folios PROPIOS_$6,374,643.33_del 01-01-2026 al 29-12-2026.pdf');
     setup(selected, { fallback: 'ÁREA / "DE PRUEBA": <>?* | RECURSOS' });
     const fallback = evaluate('getPDFFileName()');
-    assert.ok(fallback.startsWith('Honorarios_AREA_DE_PRUEBA_RECURSOS_10_Folios_FISCALES_'), 'manual name uses sanitized full name');
-    assert.ok(!/[<>:"/\\|?*\s]/.test(fallback), 'filename has no forbidden path characters');
+    assert.ok(fallback.startsWith('AREA DE PRUEBA RECURSOS 10 Folios FISCALES_'), 'manual name uses sanitized full name');
+    assert.ok(!/[<>:"/\\|?*\x00-\x1f\x7f]/.test(fallback), 'filename has no forbidden path characters; ordinary spaces are allowed');
     get('organizationFallback').value = '';
     get('organization').value = 'Organismo sin acrónimo';
-    assert.ok(evaluate('getPDFFileName()').startsWith('Honorarios_Organismo_sin_acronimo_'), 'missing acronym uses full name');
-    console.log('PDF filename: sheet mapping, acronym, folio count, financing, currency, dates and safe fallbacks OK');
+    assert.ok(evaluate('getPDFFileName()').startsWith('Organismo sin acronimo 10 Folios '), 'missing acronym uses full name');
+    get('startDate').value = '2026-02-29';
+    assert.throws(() => evaluate('getPDFFileName()'), /fecha/i, 'Invalid export dates are rejected');
+    setup(selected);
+    assert.throws(() => evaluate("getReportFileName('csv')"), /extensión/, 'Only PDF and Excel names can be generated');
+    console.log('Shared PDF/Excel filenames: real downloads, sheet mapping, acronym, folios, financing, currency, strict dates and safe fallbacks OK');
     if (samples) console.log(`Named PDF sample: ${name}`);
   } finally {
     context.fetch = previousFetch;
@@ -261,6 +365,10 @@ async function checkPDFFileNames(samples, output) {
 }
 
 async function main() {
+  checkTextBaselines('BT 12 TL 20 100 Td (literal 0 -1000 Td)Tj 0 -12 Td (second)Tj T* (third)Tj ET');
+  assert.throws(() => checkTextBaselines('BT 20 30 Td (first)Tj 0 -12 Td (clipped)Tj ET'), /baseline inside Letter page/);
+  assert.throws(() => checkTextBaselines('BT 15 TL 20 30 Td (first)Tj T* (clipped)Tj ET'), /baseline inside Letter page/);
+  checkDefaultLevelVisibility();
   const samples = process.argv.includes('--samples');
   const output = path.join(root, 'output', 'previos');
   const temp = path.join(root, 'tmp', 'pdfs');
@@ -287,10 +395,21 @@ async function main() {
   assert.ok(!odd.html.includes('<script>'));
   console.log('PDF custom dates, long fallback, OTRO and escaped characters: OK');
 
+  const signed = checkPdf(selected, { validator: 'PERSONA QUE VALIDA', signatureName: 'PERSONA QUE FIRMA' });
+  assert.ok(signed.html.includes('PERSONA QUE VALIDA'));
+  assert.ok(signed.html.includes('PERSONA QUE FIRMA'), 'Print report includes the separate signature name');
+  assert.ok(signed.pdf.internal.pages[1].join('\n').includes('PERSONA QUE FIRMA'), 'Native PDF includes the separate signature name');
+  const signatureOnly = checkPdf(selected, { validator: '', signatureName: 'SOLO FIRMA' });
+  assert.ok(signatureOnly.html.includes('SOLO FIRMA'), 'Signature does not require a validator name');
+  const escapedSignature = checkPdf(selected, { signatureName: 'Firma <b>Prueba</b> & O\'Brien' });
+  assert.ok(escapedSignature.html.includes('Firma &lt;b&gt;Prueba&lt;/b&gt; &amp; O&#39;Brien'), 'Signature is escaped in print HTML');
+  console.log('PDF separate validation/signature names, signature alone and escaped signature: OK');
+
   const long = checkPdf(levels.map(() => 1), {
     fallback: 'DIRECCIÓN GENERAL DE DESARROLLO Y PLANEACIÓN ORGANIZACIONAL DE LA SECRETARÍA DE ADMINISTRACIÓN Y FINANZAS DEL GOBIERNO DE LA CIUDAD DE MÉXICO, COORDINACIÓN GENERAL DE ADMINISTRACIÓN Y DESARROLLO DE PERSONAL',
     funding: 'OTRO', other: 'PARTICIPACIONES EN INGRESOS FEDERALES Y RECURSOS PROPIOS PARA EL FORTALECIMIENTO DE LA ADMINISTRACIÓN PÚBLICA',
     validator: 'LICENCIADA MARÍA DE LOS ÁNGELES HERNÁNDEZ RODRÍGUEZ, DIRECTORA GENERAL DE ADMINISTRACIÓN',
+    signatureName: 'PERSONA ENCARGADA DE FIRMAR EL PROGRAMA DE HONORARIOS Y VALIDAR LA INFORMACION DE LA DIRECCION GENERAL DE ADMINISTRACION CDMX'.slice(0, 120),
   });
   if (samples) fs.writeFileSync(path.join(temp, 'honorarios-long.pdf'), Buffer.from(long.pdf.output('arraybuffer')));
   console.log('PDF all 12 levels and long metadata: one Letter page; text stays inside page');
@@ -320,6 +439,12 @@ async function main() {
   assert.ok(values.some(value => typeof value === 'string' && value.includes('RECURSO & <ESPECIAL>')), 'OTRO funding preserved');
   assert.ok(values.some(value => typeof value === 'string' && value.includes('Nombre <b>Prueba</b>')), 'validator preserved as plain text');
   console.log('Excel custom dates, fallback, OTRO and special characters: OK');
+  await checkExcel(selected, { validator: 'PERSONA QUE VALIDA', signatureName: 'PERSONA QUE FIRMA' });
+  await checkExcel(selected, { validator: '', signatureName: 'SOLO FIRMA' });
+  await checkExcel(levels.map(() => 1), { signatureName: '=HYPERLINK("https://example.com", "Firma <b>texto</b> & O\'Brien")' });
+  const longSigner = await checkExcel(levels.map(() => 1), { signatureName: 'N'.repeat(120) });
+  assert.equal(longSigner.sheet.getRow(10).height, 40);
+  console.log('Excel separate validation/signature, signature alone, literal text and 120-character signer: OK');
   await checkPDFFileNames(samples, output);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });
