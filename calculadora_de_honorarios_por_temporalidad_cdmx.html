@@ -8,11 +8,13 @@
   <script src="vendor/jspdf.plugin.autotable.min.js" defer></script>
   <script src="vendor/exceljs.min.js" defer></script>
   <script src="report-filename.js" defer></script>
+  <script src="report-validation.js" defer></script>
   <script src="report-excel.js" defer></script>
   <link rel="stylesheet" href="comparison.css">
   <script src="comparison-data.js" defer></script>
   <script src="comparison-source.js" defer></script>
   <script src="config-admin.js" defer></script>
+  <script src="organization-picker.js" defer></script>
   <script src="comparison.js" defer></script>
   <script src="comparison-report.js" defer></script>
   <script src="https://cdn.tailwindcss.com"></script>
@@ -88,7 +90,14 @@
     <fieldset class="mode-options"><legend class="sr-only">Modo de trabajo</legend><label><input type="radio" name="workMode" value="program" checked><span><strong>Calcular únicamente el programa</strong><small>Temporalidad, niveles, folios y reportes actuales.</small></span></label><label><input type="radio" name="workMode" value="compare"><span><strong>Comparar con el ejercicio anterior</strong><small>Referencia por organismo y financiamiento, diferencias y análisis.</small></span></label></fieldset>
   </section>
 
-  <section class="organization-panel card-cdmx rounded-2xl p-5 space-y-4" aria-labelledby="organization-title"><div class="border-b border-slate-200 pb-3"><h2 id="organization-title" class="text-sm font-bold uppercase tracking-wider text-cdmx-guinda"><i class="fa-solid fa-building text-cdmx-doradoDark"></i> Organismo y tipo de financiamiento</h2><p class="text-sm text-slate-500 mt-1">Seleccione el organismo de la hoja de cálculo y el tipo de financiamiento.</p></div><div class="grid grid-cols-1 md:grid-cols-2 gap-4"><div><label for="organization" class="block text-sm font-bold mb-1">Organismo</label><select id="organization" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"><option value="">Cargando organismos…</option></select><p id="organizationLoadMessage" class="text-xs text-slate-500 mt-1">Fuente: Main Conforme a Ley Orgánica, columna B desde B2.</p><div id="organizationFallbackWrap" class="hidden mt-2"><label for="organizationFallback" class="text-xs font-semibold">Escriba el organismo</label><input id="organizationFallback" class="w-full border rounded-xl p-2 uppercase" placeholder="NOMBRE DEL ORGANISMO" oninput="this.value=this.value.toLocaleUpperCase('es-MX')"></div></div><div><label for="fundingType" class="block text-sm font-bold mb-1">Tipo de financiamiento</label><select id="fundingType" onchange="handleFundingChange()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"><option value="">Seleccione una opción</option><option>FISCALES</option><option>AUTOGENERADOS</option><option>AUTOGENERADOS_PATRIMONIO</option><option>PROPIOS</option><option>PARTICIPACIONES EN INGRESOS FEDERALES</option><option>FISCALES_CF</option><option>FEDERALES</option><option value="OTRO">OTRO</option></select><input id="fundingOther" class="hidden mt-2 w-full border rounded-xl p-2 uppercase" placeholder="Especifique el financiamiento" oninput="this.value=this.value.toLocaleUpperCase('es-MX')"></div></div></section>
+  <div id="reportValidationMessage" class="comparison-notice" data-state="error" role="alert" hidden></div>
+  <section class="organization-panel card-cdmx rounded-2xl p-5 space-y-4" aria-labelledby="organization-title">
+    <div class="border-b border-slate-200 pb-3"><h2 id="organization-title" class="text-sm font-bold uppercase tracking-wider text-cdmx-guinda"><i class="fa-solid fa-building text-cdmx-doradoDark"></i> Organismo y tipo de financiamiento</h2><p class="text-sm text-slate-500 mt-1">Busque el organismo por su nombre o acrónimo y seleccione su financiamiento.</p></div>
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+      <div><label for="organizationSearch" class="block text-sm font-bold mb-1">Buscar organismo o acrónimo</label><input id="organizationSearch" type="search" autocomplete="off" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" placeholder="Ej. Jefatura o JGCDMX" aria-describedby="organizationSearchStatus"><p id="organizationSearchStatus" class="comparison-help" role="status" aria-live="polite">Cargando catálogo de organismos…</p><label for="organization" class="block text-sm font-bold mb-1 mt-3">Organismo</label><select id="organization" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm"><option value="">Cargando organismos…</option></select><p id="organizationLoadMessage" class="text-xs text-slate-500 mt-1">Fuente: Main Conforme a Ley Orgánica, columna B desde B2.</p><div id="organizationFallbackWrap" class="hidden mt-2"><label for="organizationFallback" class="text-xs font-semibold">Escriba el organismo</label><input id="organizationFallback" class="w-full border rounded-xl p-2 uppercase" placeholder="NOMBRE DEL ORGANISMO" oninput="this.value=this.value.toLocaleUpperCase('es-MX')"></div></div>
+      <div><label for="fundingType" class="block text-sm font-bold mb-1">Tipo de financiamiento</label><select id="fundingType" onchange="handleFundingChange()" class="w-full bg-slate-50 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm" aria-describedby="fundingCompatibilityMessage"><option value="">Seleccione una opción</option><option>FISCALES</option><option>AUTOGENERADOS</option><option>AUTOGENERADOS_PATRIMONIO</option><option>PROPIOS</option><option>PARTICIPACIONES EN INGRESOS FEDERALES</option><option>FISCALES_CF</option><option>FEDERALES</option><option value="OTRO">OTRO</option></select><input id="fundingOther" class="hidden mt-2 w-full border rounded-xl p-2 uppercase" placeholder="Especifique el financiamiento" oninput="this.value=this.value.toLocaleUpperCase('es-MX')"><p id="fundingCompatibilityMessage" class="comparison-help" role="status" aria-live="polite"></p></div>
+    </div>
+  </section>
 
   <section class="card-cdmx print-date-panel rounded-2xl p-5 space-y-4" aria-labelledby="period-title">
     <div class="print-title-row flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-slate-200 pb-3 gap-2"><h2 id="period-title" class="text-sm font-bold uppercase tracking-wider text-cdmx-guinda"><i class="fa-solid fa-calendar-days text-cdmx-doradoDark"></i> 1. Parámetros de temporalidad</h2><span class="text-sm text-slate-600 bg-slate-100 px-3 py-1 rounded-full border">Regla: Ene-Nov a 30 días comerciales | Dic a días reales</span></div>
@@ -100,6 +109,9 @@
     <h2 id="comparison-controls-title" class="text-base font-bold text-cdmx-guindaDark">Ejercicios a comparar</h2>
     <div class="comparison-controls"><div><label for="referenceYear">Ejercicio anterior</label><select id="referenceYear"></select></div><button id="reloadReference" class="comparison-button secondary" type="button">Actualizar datos</button></div>
     <p id="comparisonLoadStatus" role="status" aria-live="polite" class="comparison-notice">Seleccione un ejercicio.</p>
+    <div class="comparison-actions previous-program-actions"><button id="usePreviousProgram" class="comparison-button" type="button" disabled>Usar ejercicio anterior como base</button><p class="comparison-help">Copia sus folios al programa nuevo para que pueda ajustar únicamente lo necesario.</p></div>
+    <p id="usePreviousProgramStatus" class="comparison-help" role="status" aria-live="polite"></p>
+    <div id="previousProgramConfirmation" class="comparison-notice" hidden><p>Esta carga reemplazará los folios capturados en el programa nuevo.</p><div class="comparison-actions previous-program-confirmation"><button id="confirmUsePreviousProgram" class="comparison-button" type="button">Reemplazar folios con la base anterior</button><button id="cancelUsePreviousProgram" class="comparison-button secondary" type="button">Conservar captura actual</button></div></div>
   </section>
 
   <section id="administrationPanel" hidden></section>
@@ -153,12 +165,14 @@ async function loadOrganizations(){
       select.appendChild(option);
       organizationAcronyms.set(normalizeOrganizationName(name),acronym);
     });
+    window.OrganizationPicker?.setCatalog(Array.from(catalog,([name,acronym])=>({name,acronym})));
     document.getElementById('organizationLoadMessage').textContent=`${catalog.size} organismos cargados de Main Conforme a Ley Orgánica (nombre y acrónimo).`;
   }catch(error){
     organizationAcronyms.clear();
     select.innerHTML='<option value="">Lista no disponible</option>';
     document.getElementById('organizationFallbackWrap').classList.remove('hidden');
     document.getElementById('organizationLoadMessage').textContent='No se pudo acceder a la hoja; verifique que permita lectura pública.';
+    window.OrganizationPicker?.setUnavailable();
     console.error(error);
   }
 }
@@ -179,7 +193,7 @@ function parseCSVRows(text){
   return rows;
 }
 function parseCSVColumn(text){return parseCSVRows(text).map(row=>row[0]||'')}
-function normalizeOrganizationName(value){return String(value).trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX')}
+function normalizeOrganizationName(value){return String(value).normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().replace(/\s+/g,' ').toLocaleUpperCase('es-MX')}
 function getOrganizationValue(){return document.getElementById('organizationFallback').value.trim()||document.getElementById('organization').value}
 function getFundingValue(){const v=document.getElementById('fundingType').value;return v==='OTRO'?document.getElementById('fundingOther').value.trim().toLocaleUpperCase('es-MX'):v}
 function handleFundingChange(){const el=document.getElementById('fundingOther'),other=document.getElementById('fundingType').value==='OTRO';el.classList.toggle('hidden',!other);if(!other)el.value=''}
@@ -202,6 +216,15 @@ function updateTotals(){let grand=0,folios=0,daily=0,month=0;levelsData.forEach(
 function setPrintTimestamp(){const now=new Date(),time=document.getElementById('printTimestamp');time.textContent=new Intl.DateTimeFormat('es-MX',{dateStyle:'long',timeStyle:'short',timeZone:'America/Mexico_City'}).format(now);time.dateTime=now.toISOString();document.getElementById('printTimestampWrap').classList.remove('hidden')}
 function reportEscape(value){return String(value??'').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]))}
 function preparePrintReport(){
+  if(window.ReportValidation){
+    try{ReportValidation.getCurrentProgram();ReportValidation.clearError()}
+    catch(error){
+      let report=document.getElementById('printReport');
+      if(!report){report=document.createElement('article');report.id='printReport';report.className='print-report';document.body.appendChild(report)}
+      report.innerHTML='<h1>Reporte no disponible</h1><p>'+reportEscape(error.message)+'</p>';
+      ReportValidation.showError(error);return;
+    }
+  }
   if(window.ComparisonUI?.isComparing()) { try { return prepareComparisonPrintReport(); } catch(error) { let report=document.getElementById('printReport'); if(!report){report=document.createElement('article');report.id='printReport';report.className='print-report';document.body.appendChild(report)} report.innerHTML='<h1>Comparación no disponible</h1><p>'+reportEscape(error.message)+'</p>'; return; } }
   setPrintTimestamp();
   const selected=levelsData.map((item,i)=>({...item,qty:quantities[i]||0})).filter(item=>item.qty>0);
@@ -220,6 +243,7 @@ function preparePrintReport(){
     <p class="report-timestamp">Fecha y hora de elaboración del reporte: ${reportEscape(document.getElementById('printTimestamp').textContent)}</p>`;
 }
 function buildPDFReport(){
+  window.ReportValidation?.getCurrentProgram();
   const PDF=window.jspdf&&window.jspdf.jsPDF;
   if(!PDF)throw new Error('No se pudo cargar la biblioteca PDF. Recargue la página e intente de nuevo.');
   const doc=new PDF({orientation:'portrait',unit:'mm',format:'letter',compress:true});
@@ -300,7 +324,7 @@ function getReportFileName(extension='pdf',data=null){
   return ReportFilename.build({acronym,organization,funding:data?.funding??getFundingValue(),folios,total,startDate:data?.startDate??document.getElementById('startDate').value,endDate:data?.endDate??document.getElementById('endDate').value},extension);
 }
 function getPDFFileName(){return getReportFileName('pdf')}
-function downloadPDF(){try{buildPDFReport().save(getPDFFileName())}catch(error){console.error(error);alert(error.message||'No se pudo generar el PDF. Intente de nuevo.')}}
+function downloadPDF(){try{window.ReportValidation?.clearError();buildPDFReport().save(getPDFFileName())}catch(error){if(window.ReportValidation&&error.name==='ReportValidationError'){ReportValidation.showError(error);return}console.error(error);alert(error.message||'No se pudo generar el PDF. Intente de nuevo.')}}
 window.addEventListener('beforeprint',preparePrintReport);
 function csvEscape(v){return `"${String(v||'').replace(/"/g,'""')}"`}
 function exportCSV(){const s=document.getElementById('startDate').value,e=document.getElementById('endDate').value;let csv=`Calculadora de Honorarios DGDYPO (${s} al ${e} - ${calculatedDays} Días)\nOrganismo,${csvEscape(getOrganizationValue())}\nTipo de financiamiento,${csvEscape(getFundingValue())}\nValidó por,${csvEscape(document.getElementById('validatedBy').value.trim())}\n\nNivel,Monto Mensual Base,Tarifa Diaria (Base/30),Cantidad Folios,Costo Diario Total,Subtotal Temporada\n`;let folios=0,grand=0;levelsData.forEach((item,i)=>{const q=quantities[i]||0;if(q===0)return;const d=item.base/30*q,sub=d*calculatedDays;folios+=q;grand+=sub;csv+=[`Nivel ${item.level}`,item.base.toFixed(2),(item.base/30).toFixed(2),q,d.toFixed(2),sub.toFixed(2)].join(',')+'\n'});csv+=`\nTOTALES,,${folios} Folios,,${grand.toFixed(2)}\n`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=`Honorarios_DGDYPO_${s}_a_${e}.csv`;document.body.appendChild(a);a.click();a.remove();URL.revokeObjectURL(a.href)}

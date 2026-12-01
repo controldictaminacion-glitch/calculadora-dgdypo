@@ -191,6 +191,30 @@
       : `Se observan diferencias en la cantidad de folios en ${changedCount} ${changedCount === 1 ? 'nivel o monto' : 'niveles o montos'}.` };
   }
 
+  function preparePreviousProgram(dataset, record, levels) {
+    if (!dataset || !Array.isArray(dataset.columns) || !record || !Array.isArray(record.quantities) ||
+        record.quantities.length !== dataset.columns.length || !Array.isArray(levels)) throw Error('Seleccione un registro válido del ejercicio anterior.');
+    const indexes = new Map();
+    levels.forEach((item, index) => {
+      const base = item && Number(item.base), key = Math.round(base * 100);
+      if (!Number.isFinite(base) || base <= 0 || Math.abs(base * 100 - key) > .000001 || indexes.has(key)) throw Error('El tabulador contiene montos inválidos o repetidos.');
+      indexes.set(key, index);
+    });
+    const quantities = levels.map(() => 0), unmatched = [], seen = new Set();
+    let matchedFolios = 0, totalFolios = 0;
+    dataset.columns.forEach((column, index) => {
+      const base = column && Number(column.base), key = Math.round(base * 100), quantity = record.quantities[index];
+      if (!Number.isFinite(base) || base <= 0 || Math.abs(base * 100 - key) > .000001 || seen.has(key)) throw Error('El ejercicio anterior contiene montos inválidos o repetidos.');
+      if (!Number.isSafeInteger(quantity) || quantity < 0) throw Error('El ejercicio anterior contiene folios inválidos.');
+      seen.add(key);
+      totalFolios += quantity;
+      if (indexes.has(key)) { quantities[indexes.get(key)] = quantity; matchedFolios += quantity; }
+      else if (quantity > 0) unmatched.push({ base, quantity, column: column.column });
+    });
+    if (!Number.isSafeInteger(totalFolios)) throw Error('La cantidad total de folios del ejercicio anterior no es válida.');
+    return { quantities, matchedFolios, unmatched, totalFolios };
+  }
+
   function isNoDifferenceComment(text) {
     if (typeof text !== 'string') return false;
     const normalized = text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -208,5 +232,5 @@
   }
 
   return Object.freeze({ DEFAULT_SHEET, normalizeKey, parseCSV, parseSource, parseDataset, findRecord, compare,
-    assessQuantities, isNoDifferenceComment, getAnalysisComments });
+    assessQuantities, isNoDifferenceComment, getAnalysisComments, preparePreviousProgram });
 });

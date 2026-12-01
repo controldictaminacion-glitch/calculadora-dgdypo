@@ -29,7 +29,7 @@ const context = vm.createContext({
   reportEscape: escapeHTML
 });
 context.window = context;
-for (const file of ['vendor/exceljs.min.js', 'report-filename.js', 'comparison-report.js']) {
+for (const file of ['vendor/exceljs.min.js', 'report-filename.js', 'report-validation.js', 'comparison-report.js']) {
   new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), { filename: file }).runInContext(context);
 }
 context.getReportFileName = (extension, snapshot) => context.ReportFilename.build({
@@ -172,7 +172,7 @@ async function main() {
     }
   }
   checkCompactContent(pdfTextCommands(compactPDF));
-  const nextYearPDF = context.buildComparisonPDFReport({ ...compactData, source: { ...compactData.source, year: 2030 } });
+  const nextYearPDF = context.buildComparisonPDFReport({ ...compactData, startDate: '2031-01-01', endDate: '2031-12-29', source: { ...compactData.source, year: 2030 } });
   assert.equal(nextYearPDF.lastAutoTable.head[0].raw[5], 'Costo 2030 actual', 'Actual cost title follows selected source year');
   const shortComments = [{ author: 'PERSONA ENCARGADA', text: 'Se revisaron los folios y las diferencias por monto mensual.', createdAt: '2026-11-30T19:00:00Z' }];
   const shortPDF = context.buildComparisonPDFReport({ ...compactData, comments: shortComments });
@@ -260,6 +260,16 @@ async function main() {
   const namedData = { ...compactData, acronym: 'JGCDMX', funding: 'FISCALES', totals: { ...compactData.totals, currentQuantity: 10, currentTotal: 5365853.33 } };
   for (const extension of ['pdf', 'xlsx']) {
     assert.equal(context.comparisonReportFileName(namedData, extension), `JGCDMX 10 Folios FISCALES_$5,365,853.33_del 01-01-2027 al 29-12-2027.${extension}`);
+  }
+  for (const invalid of [
+    { ...compactData, organization: '' }, { ...compactData, funding: '' },
+    { ...compactData, startDate: '2027-02-29' }, { ...compactData, endDate: '2026-12-29' },
+    { ...compactData, days: 0 },
+    { ...compactData, rows: [{ ...compactData.rows[0], currentQuantity: 1.5 }] }
+  ]) {
+    for (const build of [context.buildComparisonPDFReport, context.buildComparisonExcelWorkbook]) {
+      assert.throws(() => build(invalid), error => error.name === 'ReportValidationError' && typeof error.field === 'string', 'Both comparison exports stop before generating invalid report data');
+    }
   }
 
   if (process.argv.includes('--samples')) {

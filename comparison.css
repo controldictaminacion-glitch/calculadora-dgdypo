@@ -19,6 +19,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .comparison-notice { background: #f1f5f9; border-left: 3px solid #bc955c; border-radius: .35rem; padding: .85rem 1rem; font-size: .875rem; line-height: 1.6; }
 .comparison-notice[data-state="error"] { background: #fff1f2; border-color: #be123c; color: #881337; }
 .comparison-notice[data-state="success"] { background: #ecfdf5; border-color: #047857; color: #065f46; }
+.previous-program-actions { justify-content: flex-start; margin-top: 1rem; }
+.previous-program-actions .comparison-help { margin: 0; }
+.previous-program-confirmation { justify-content: flex-start; margin-top: .75rem; }
+input[aria-invalid="true"], select[aria-invalid="true"] { border-color: #be123c; }
+#fundingCompatibilityMessage[data-state="error"], #usePreviousProgramStatus[data-state="error"] { color: #9f2241; }
+#usePreviousProgramStatus[data-state="success"] { color: #047857; }
 .summary-grid, .comparison-summary { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; }
 .comparison-summary { padding: 1.25rem; }
 .summary-grid article, .comparison-summary article { padding: 1rem; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: .75rem; }

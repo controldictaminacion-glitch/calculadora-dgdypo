@@ -151,6 +151,26 @@ analysisCopy[0].text = 'Changed copy';
 assert.notEqual(rawComments[1].text, analysisCopy[0].text, 'Filtering returns copies without changing raw comments');
 assert.equal(rawComments.length, 3);
 
+const previousPlan = data.preparePreviousProgram(dataset, match.record, [...levels, { level: 'new', base: 10000 }]);
+assert.deepEqual(previousPlan.quantities, [1, 1, 1, 0], 'Plans use monthly amounts and reset current-only levels to zero');
+assert.equal(previousPlan.totalFolios, 38);
+assert.equal(previousPlan.matchedFolios, 3);
+assert.equal(previousPlan.unmatched.reduce((sum, item) => sum + item.quantity, 0), 35);
+assert.ok(previousPlan.unmatched.every(item => item.quantity > 0), 'Unused special amounts never block copying');
+assert.deepEqual(previousPlan.unmatched[0], { base: 34300, quantity: 1, column: 'L' });
+const specialPlan = data.preparePreviousProgram(special, special.records[0], levels);
+assert.ok(specialPlan.unmatched.some(item => item.base === 43502.32 && item.quantity === 2 && item.column === 'I'));
+const zeroSpecialDataset = { columns: [{ base: 51000, column: 'D' }, { base: 12345, column: 'E' }, { base: 84300, column: 'F' }], records: [] };
+assert.deepEqual(data.preparePreviousProgram(zeroSpecialDataset, { quantities: [4, 0, 3] }, levels), {
+  quantities: [3, 4, 0], matchedFolios: 7, unmatched: [], totalFolios: 7,
+}, 'Source order does not affect matching and a zero special amount is harmless');
+assert.throws(() => data.preparePreviousProgram(dataset, { quantities: [-1] }, levels), /registro válido/);
+assert.throws(() => data.preparePreviousProgram(zeroSpecialDataset, { quantities: [4, -1, 3] }, levels), /folios inválidos/);
+assert.throws(() => data.preparePreviousProgram(zeroSpecialDataset, { quantities: [4, 0, 3] }, [...levels, levels[0]]), /repetidos/);
+const unchangedRecord = dataset.records[0].quantities.slice();
+previousPlan.quantities[0] = 999;
+assert.deepEqual(dataset.records[0].quantities, unchangedRecord, 'Preparing and changing a plan never mutate the source record');
+
 const context = vm.createContext({ URL, URLSearchParams });
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'comparison-data.js'), 'utf8'), context);
 assert.equal(typeof context.ComparisonData.compare, 'function', 'Browser global exists without CommonJS');

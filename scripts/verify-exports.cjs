@@ -80,6 +80,7 @@ function setup(quantities, options = {}) {
   get('fundingOther').value = options.other || '';
   get('validatedBy').value = options.validator ?? 'MUESTRA DE VALIDACIÓN';
   get('signatureName').value = options.signatureName ?? '';
+  quantities.forEach((quantity, index) => { get(`qty-${index}`).value = quantity ? String(quantity) : ''; });
   evaluate(`quantities = ${JSON.stringify(quantities)}; calculateDays();`);
 }
 
@@ -364,7 +365,41 @@ async function checkPDFFileNames(samples, output) {
   }
 }
 
+async function checkExportValidation() {
+  setup(selected);
+  const before = recordedDownloads.length;
+  const previousConsole = context.console;
+  context.console = { ...console, error() {} };
+  try {
+    get('qty-0').value = '1.5';
+    for (const expression of ['buildPDFReport()', 'getExcelReportData()']) {
+      assert.throws(() => evaluate(expression), error => error.name === 'ReportValidationError' && error.field === 'qty-0', 'PDF and Excel both reject raw fractional folios before generating');
+    }
+    evaluate('downloadPDF()');
+    assert.equal(get('reportValidationMessage').hidden, false, 'PDF action reports validation inline without an alert');
+    await evaluate('exportExcel()');
+    assert.equal(recordedDownloads.length, before, 'Invalid Excel form creates no download');
+    assert.equal(get('exportExcelButton').disabled, false, 'Validation errors release the export button');
+    setup(selected);
+    get('fundingType').value = '';
+    assert.throws(() => evaluate('buildPDFReport()'), error => error.name === 'ReportValidationError' && error.field === 'fundingType');
+    assert.throws(() => evaluate('getExcelReportData()'), error => error.name === 'ReportValidationError' && error.field === 'fundingType');
+    setup(selected);
+    context.validationSnapshot = evaluate('getExcelReportData()');
+    get('qty-0').value = '-1';
+    assert.doesNotThrow(() => evaluate('buildExcelWorkbook(validationSnapshot)'), 'A valid captured snapshot is independent of later invalid DOM input');
+    context.validationSnapshot.levels[0].quantity = 1.5;
+    assert.throws(() => evaluate('buildExcelWorkbook(validationSnapshot)'), error => error.name === 'ReportValidationError', 'External snapshot quantities receive the same validation');
+    delete context.validationSnapshot;
+    setup(levels.map(() => 0));
+    assert.doesNotThrow(() => evaluate('buildPDFReport()'));
+    assert.equal(evaluate('getExcelReportData().levels.length'), 0, 'A zero-folio program remains exportable');
+    console.log('Export validation: PDF/Excel reject required-field and raw-quantity errors, create no invalid downloads, and preserve valid snapshots and zero-folio programs');
+  } finally { context.console = previousConsole; setup(selected); }
+}
+
 async function main() {
+  await checkExportValidation();
   checkTextBaselines('BT 12 TL 20 100 Td (literal 0 -1000 Td)Tj 0 -12 Td (second)Tj T* (third)Tj ET');
   assert.throws(() => checkTextBaselines('BT 20 30 Td (first)Tj 0 -12 Td (clipped)Tj ET'), /baseline inside Letter page/);
   assert.throws(() => checkTextBaselines('BT 15 TL 20 30 Td (first)Tj T* (clipped)Tj ET'), /baseline inside Letter page/);

@@ -2,7 +2,8 @@
 (function () {
   'use strict';
   const STORAGE_KEY = 'dgdypo.analysis.v1';
-  const state = { mode: 'program', sources: [], source: null, dataset: null, loading: false, error: '', request: 0, controller: null, comments: Object.create(null), drafts: Object.create(null), contextKey: '', editing: null, storageWarning: '', initialized: false };
+  const state = { mode: 'program', sources: [], source: null, dataset: null, loading: false, error: '', request: 0, controller: null, comments: Object.create(null), drafts: Object.create(null), contextKey: '', editing: null, storageWarning: '', initialized: false,
+    generalFunding: [], fundingSignature: '', referenceNamesSignature: '', previousPreview: null };
   const el = id => document.getElementById(id);
   const escape = value => reportEscape(value);
   const signed = value => `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toLocaleString('es-MX')}`;
@@ -48,6 +49,107 @@
     if (Number(startDate.slice(0, 4)) !== year || Number(endDate.slice(0, 4)) !== year) return `Las fechas del programa nuevo deben corresponder a ${year}, el año siguiente al ejercicio ${state.source.year}.`;
     return '';
   }
+  function updateReferenceOrganizations() {
+    const names = state.mode === 'compare' && state.dataset && !state.loading
+      ? Array.from(new Map(state.dataset.records.map(record => [ComparisonData.normalizeKey(record.organization), record.organization])).values()) : [];
+    const signature = JSON.stringify(names);
+    if (signature === state.referenceNamesSignature) return;
+    state.referenceNamesSignature = signature;
+    if (typeof OrganizationPicker !== 'undefined' && typeof OrganizationPicker.setReferenceOrganizations === 'function') OrganizationPicker.setReferenceOrganizations(names);
+  }
+  function updateFundingCompatibility() {
+    const select = el('fundingType'), message = el('fundingCompatibilityMessage');
+    const selected = select.value;
+    const existing = Array.from(select.options || []).find(option => option.value === selected);
+    const original = state.generalFunding;
+    const isReady = state.mode === 'compare' && state.dataset && !state.loading;
+    const organizationKey = ComparisonData.normalizeKey(getOrganizationValue());
+    const matching = isReady && organizationKey ? state.dataset.records.filter(record => ComparisonData.normalizeKey(record.organization) === organizationKey) : [];
+    const available = new Map();
+    matching.forEach(record => {
+      const key = ComparisonData.normalizeKey(record.funding);
+      if (!available.has(key)) available.set(key, record.funding);
+    });
+    let options;
+    if (isReady && organizationKey) {
+      options = [original.find(option => !option.value) || { value: '', text: 'Seleccione una opción' }];
+      available.forEach((funding, key) => {
+        if (key === 'OTRO') return;
+        const known = original.find(option => ComparisonData.normalizeKey(option.value) === key);
+        options.push(known || { value: funding, text: funding });
+      });
+      if (selected && selected !== 'OTRO' && !options.some(option => option.value === selected)) options.push({ value: selected, text: existing?.textContent || selected });
+      options.push(original.find(option => option.value === 'OTRO') || { value: 'OTRO', text: 'OTRO' });
+    } else {
+      options = original.slice();
+      if (selected && !options.some(option => option.value === selected)) options.push({ value: selected, text: existing?.textContent || selected });
+    }
+    const signature = JSON.stringify(options);
+    if (signature !== state.fundingSignature) {
+      state.fundingSignature = signature;
+      select.innerHTML = '';
+      options.forEach(item => { const option = document.createElement('option'); option.value = item.value; option.textContent = item.text; select.appendChild(option); });
+      select.value = selected;
+    }
+    if (!message) return;
+    message.hidden = state.mode !== 'compare';
+    message.dataset.state = '';
+    if (!isReady) message.textContent = 'Los financiamientos disponibles se mostrarán al cargar el ejercicio anterior.';
+    else if (!organizationKey) message.textContent = 'Seleccione un organismo para consultar sus financiamientos disponibles.';
+    else if (!available.size) { message.textContent = 'El organismo seleccionado no tiene financiamientos registrados en este ejercicio. La selección actual se conserva para su revisión.'; message.dataset.state = 'error'; }
+    else if (getFundingValue() && !available.has(ComparisonData.normalizeKey(getFundingValue()))) {
+      message.textContent = 'El financiamiento seleccionado no tiene coincidencia para este organismo. Se conserva la selección; elija un financiamiento disponible para comparar.';
+      message.dataset.state = 'error';
+    } else message.textContent = `${available.size} ${available.size === 1 ? 'financiamiento disponible' : 'financiamientos disponibles'} para este organismo. La opción OTRO permite capturar otro financiamiento.`;
+  }
+  function copyStateKey() {
+    const match = state.dataset && ComparisonData.findRecord(state.dataset, getOrganizationValue(), getFundingValue());
+    return JSON.stringify([state.mode, keyFor(selection()), state.request, quantities, match?.record ? [match.record.row, match.record.quantities] : null]);
+  }
+  function copyStatus(text, kind = '') {
+    const message = el('usePreviousProgramStatus');
+    if (message) { message.textContent = text; message.dataset.state = kind; }
+  }
+  function clearPreviousPreview(message = '') {
+    const hadPreview = !!state.previousPreview;
+    state.previousPreview = null;
+    if (el('previousProgramConfirmation')) el('previousProgramConfirmation').hidden = true;
+    if (message && hadPreview) copyStatus(message, 'error');
+  }
+  function previousPlan(data) {
+    const plan = ComparisonData.preparePreviousProgram(state.dataset, data.record, levelsData);
+    if (plan.unmatched.length) throw Error(`No se copió ningún folio: hay montos sin nivel equivalente en el tabulador actual: ${plan.unmatched.map(item => `${formatMXN(item.base)} (${item.quantity.toLocaleString('es-MX')} folios)`).join('; ')}.`);
+    return plan;
+  }
+  function applyPreviousProgram(plan, expectedKey) {
+    const data = dataForReport();
+    if (copyStateKey() !== expectedKey) throw Error('La selección o las cantidades cambiaron. Revise nuevamente el ejercicio anterior antes de copiar.');
+    const currentPlan = previousPlan(data);
+    if (JSON.stringify(plan.quantities) !== JSON.stringify(currentPlan.quantities)) throw Error('Los datos anteriores cambiaron. Actualice la revisión antes de copiar.');
+    clearPreviousPreview();
+    quantities.splice(0, quantities.length, ...currentPlan.quantities);
+    currentPlan.quantities.forEach((quantity, index) => { const input = el(`qty-${index}`); if (input) input.value = quantity || ''; });
+    updateTotals();
+    copyStatus(`Se copiaron ${currentPlan.matchedFolios.toLocaleString('es-MX')} folios del ejercicio ${data.source.year} como base del programa nuevo. Puede modificar las cantidades.`, 'success');
+  }
+  function usePreviousProgram() {
+    clearPreviousPreview();
+    try {
+      const data = dataForReport(), plan = previousPlan(data), key = copyStateKey();
+      if (plan.quantities.every((quantity, index) => quantity === quantities[index])) { copyStatus('El programa nuevo ya tiene las mismas cantidades que el ejercicio anterior. No se realizaron cambios.', 'success'); return; }
+      if (quantities.some(quantity => quantity > 0)) {
+        state.previousPreview = { plan, key };
+        if (el('previousProgramConfirmation')) el('previousProgramConfirmation').hidden = false;
+        copyStatus(`Se reemplazarán las cantidades capturadas por ${plan.matchedFolios.toLocaleString('es-MX')} folios del ejercicio ${data.source.year}. Confirme para continuar.`);
+      } else applyPreviousProgram(plan, key);
+    } catch (error) { clearPreviousPreview(); copyStatus(error.message, 'error'); }
+  }
+  function confirmPreviousProgram() {
+    const preview = state.previousPreview;
+    if (!preview) { copyStatus('La revisión anterior ya no está vigente. Vuelva a seleccionar “Usar ejercicio anterior como base”.', 'error'); return; }
+    try { applyPreviousProgram(preview.plan, preview.key); }
+    catch (error) { clearPreviousPreview(); copyStatus(error.message, 'error'); }
+  }
   function dataForReport() {
     if (state.mode !== 'compare') throw Error('Seleccione el modo de comparación.');
     if (!state.source) throw Error('Agregue o seleccione una fuente del ejercicio anterior.');
@@ -59,6 +161,7 @@
     if (match.status === 'ambiguous') throw Error('Hay varias filas para el mismo organismo y financiamiento. Corrija la fuente para evitar duplicar folios.');
     const error = periodError();
     if (error) throw Error(error);
+    if (typeof ReportValidation !== 'undefined' && typeof ReportValidation.getCurrentProgram === 'function') ReportValidation.getCurrentProgram();
     const context = selection();
     const organizationKey = typeof normalizeOrganizationName === 'function' ? normalizeOrganizationName(context.organization)
       : String(context.organization).trim().replace(/\s+/g, ' ').toLocaleUpperCase('es-MX');
@@ -127,6 +230,10 @@
   }
   function refresh() {
     if (!state.initialized) return;
+    updateReferenceOrganizations();
+    updateFundingCompatibility();
+    if (state.previousPreview && state.previousPreview.key !== copyStateKey()) clearPreviousPreview('La selección o las cantidades cambiaron. Revise nuevamente antes de reemplazar los folios.');
+    if (el('usePreviousProgram')) el('usePreviousProgram').disabled = true;
     el('comparisonControls').hidden = state.mode !== 'compare';
     el('comparisonResults').hidden = true;
     el('analysisPanel').hidden = true;
@@ -137,7 +244,8 @@
     if (state.error) { status(state.error, 'error'); switchAnalysis(''); return; }
     if (!state.dataset) { status('Actualice la fuente para consultar el ejercicio anterior.'); switchAnalysis(''); return; }
     let data;
-    try { data = dataForReport(); } catch (error) { status(error.message, 'error'); switchAnalysis(''); return; }
+    try { data = dataForReport(); } catch (error) { clearPreviousPreview('La comparación cambió o dejó de ser válida. Revise nuevamente antes de reemplazar los folios.'); status(error.message, 'error'); switchAnalysis(''); return; }
+    if (el('usePreviousProgram')) el('usePreviousProgram').disabled = false;
     status(`Coincidencia encontrada en la fila ${data.record.row}. ${state.dataset.records.length} registros disponibles en la fuente.`, 'success');
     el('comparisonResults').hidden = false;
     el('analysisPanel').hidden = false;
@@ -249,6 +357,8 @@
   async function init() {
     if (state.initialized) return;
     state.initialized = true;
+    state.generalFunding = Array.from(el('fundingType').options || []).map(option => ({ value: option.value, text: option.textContent }));
+    clearPreviousPreview();
     try {
       const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
       if (!saved || typeof saved !== 'object' || Array.isArray(saved)) throw Error('Formato de almacenamiento inválido');
@@ -268,6 +378,9 @@
     }));
     el('referenceYear').addEventListener('change', loadReference);
     el('reloadReference').addEventListener('click', loadReference);
+    el('usePreviousProgram')?.addEventListener('click', usePreviousProgram);
+    el('confirmUsePreviousProgram')?.addEventListener('click', confirmPreviousProgram);
+    el('cancelUsePreviousProgram')?.addEventListener('click', () => { clearPreviousPreview(); copyStatus('Se canceló la copia. Las cantidades capturadas se conservaron.'); });
     el('analysisForm').addEventListener('submit', event => {
       event.preventDefault();
       try {

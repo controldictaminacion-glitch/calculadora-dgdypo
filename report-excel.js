@@ -1,22 +1,24 @@
 /* ExcelJS is vendored under vendor/ with its MIT license. */
 function getExcelReportData() {
-  const organization = getOrganizationValue();
+  const checked = typeof ReportValidation !== 'undefined' ? ReportValidation.getCurrentProgram() : null;
+  const organization = checked ? checked.organization : getOrganizationValue();
   return {
-    startDate: document.getElementById('startDate').value,
-    endDate: document.getElementById('endDate').value,
-    days: calculatedDays,
+    startDate: checked ? checked.startDate : document.getElementById('startDate').value,
+    endDate: checked ? checked.endDate : document.getElementById('endDate').value,
+    days: checked ? checked.days : calculatedDays,
     organization,
     acronym: organizationAcronyms.get(normalizeOrganizationName(organization)) || '',
-    funding: getFundingValue(),
+    funding: checked ? checked.funding : getFundingValue(),
     validatedBy: document.getElementById('validatedBy').value.trim(),
     signatureName: document.getElementById('signatureName')?.value.trim() || '',
     generatedAt: new Date(),
-    levels: levelsData.map((item, index) => ({ ...item, quantity: quantities[index] || 0 }))
+    levels: (checked ? checked.levels : levelsData.map((item, index) => ({ ...item, quantity: quantities[index] || 0 })))
       .filter(item => item.quantity > 0)
   };
 }
 
 function buildExcelWorkbook(data = getExcelReportData()) {
+  if (typeof ReportValidation !== 'undefined') ReportValidation.assertValid(data);
   if (typeof ExcelJS === 'undefined') throw Error('No se pudo cargar la biblioteca de Excel. Recargue la página.');
   if (!data.startDate || !data.endDate || data.days <= 0) throw Error('Seleccione un periodo válido antes de exportar.');
   const wb = new ExcelJS.Workbook();
@@ -171,7 +173,8 @@ async function exportExcel() {
     link.remove();
   } catch (error) {
     console.error(error);
-    alert(error.message || 'No se pudo generar el archivo Excel. Intente de nuevo.');
+    if (error.name === 'ReportValidationError' && typeof ReportValidation !== 'undefined') ReportValidation.showError(error);
+    else alert(error.message || 'No se pudo generar el archivo Excel. Intente de nuevo.');
   } finally {
     if (objectURL) setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
     if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }

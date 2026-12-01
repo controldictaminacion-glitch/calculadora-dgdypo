@@ -26,11 +26,12 @@ const deferred = () => {
 };
 
 function harness({ saved = {}, storageBlocked = false } = {}) {
-  const elements = new Map(), pending = [], blobs = new Map(), downloads = [], alerts = [];
+  const elements = new Map(), pending = [], blobs = new Map(), downloads = [], alerts = [], referenceOrganizations = [];
   const storage = new Map(Object.entries(saved));
   let updateSources;
   let blocked = storageBlocked;
   let calculations = 0;
+  let totalUpdates = 0;
   class Element {
     constructor(tagName = 'div') {
       this.tagName = tagName.toLowerCase(); this.children = []; this.listeners = new Map();
@@ -41,6 +42,7 @@ function harness({ saved = {}, storageBlocked = false } = {}) {
     get id() { return this._id; }
     set value(value) { this._value = String(value); }
     get value() { return this._value; }
+    get options() { return this.children.filter(child => child.tagName === 'option'); }
     set innerHTML(value) { this._html = value; this.children = []; if (this.tagName === 'select') this.value = ''; }
     get innerHTML() { return this._html; }
     appendChild(child) {
@@ -73,6 +75,13 @@ function harness({ saved = {}, storageBlocked = false } = {}) {
     body: new Element('body'),
   };
   const get = id => document.getElementById(id);
+  const fundingHTML = html.match(/<select\b[^>]*\bid="fundingType"[^>]*>([\s\S]*?)<\/select>/)?.[1] || '';
+  for (const match of fundingHTML.matchAll(/<option\b([^>]*)>([\s\S]*?)<\/option>/g)) {
+    const option = new Element('option');
+    option.textContent = match[2]; option.value = match[1].match(/\bvalue="([^"]*)"/)?.[1] ?? match[2];
+    get('fundingType').appendChild(option);
+  }
+  for (let index = 0; index < 2; index++) { const input = new Element('input'); input.id = `qty-${index}`; input.value = ''; }
   for (const [id, value] of Object.entries({ startDate: '2026-01-01', endDate: '2026-12-29', organization: 'Órgano A', fundingType: 'FISCALES', validatedBy: 'Persona que valida', signatureName: 'Persona que firma' })) get(id).value = value;
   const context = vm.createContext({
     document, ComparisonData, console, Intl, Date, Blob, AbortController,
@@ -90,6 +99,8 @@ function harness({ saved = {}, storageBlocked = false } = {}) {
       context.calculatedDays = !get('startDate').value || !get('endDate').value || get('endDate').value < get('startDate').value ? 0 : 359;
       context.ComparisonUI.refresh();
     },
+    updateTotals: () => { totalUpdates++; context.ComparisonUI.refresh(); },
+    OrganizationPicker: { setReferenceOrganizations(names) { referenceOrganizations.push(Array.from(names)); } },
     localStorage: {
       getItem(key) { if (blocked) throw Error('Storage blocked'); return storage.get(key) ?? null; },
       setItem(key, value) { if (blocked) throw Error('Storage blocked'); storage.set(key, value); },
@@ -104,12 +115,13 @@ function harness({ saved = {}, storageBlocked = false } = {}) {
   context.addEventListener = () => {};
   vm.runInContext(script, context, { filename: 'comparison.js' });
   return {
-    context, get, pending, storage, blobs, downloads, alerts,
+    context, get, pending, storage, blobs, downloads, alerts, referenceOrganizations,
     init: () => context.ComparisonUI.init(),
     mode: value => modes.find(mode => mode.value === value).fire('change'),
     report: () => context.getComparisonReportData(),
     updateSources: sources => updateSources(sources),
     calculations: () => calculations,
+    totalUpdates: () => totalUpdates,
     blockStorage: value => { blocked = value; },
     async change(id, value) { get(id).value = value; await get(id).fire('change'); },
     async submit(author, text) { get('analysisAuthor').value = author; get('analysisText').value = text; await get('analysisForm').fire('submit'); },
@@ -344,6 +356,162 @@ async function verifyPendingComments() {
   assert.ok(!h.report().comments.some(comment => comment.text === 'Borrador B'));
 }
 
+async function verifyPreviousProgramCopy() {
+  const h = harness();
+  await h.init();
+  assert.equal(h.get('usePreviousProgram').disabled, true);
+  assert.equal(h.get('previousProgramConfirmation').hidden, true);
+  await h.mode('compare');
+  assert.equal(h.get('usePreviousProgram').disabled, true, 'Copying is disabled during reference loading');
+  const previous = clone(dataset);
+  previous.records[0].quantities = [4, 5, 0];
+  previous.records[1].quantities = [2, 3, 0];
+  h.pending.at(-1).resolve(previous); await tick();
+  assert.equal(h.get('usePreviousProgram').disabled, false);
+  await h.get('usePreviousProgram').fire('click');
+  assert.equal(h.get('previousProgramConfirmation').hidden, false, 'Existing quantities require inline confirmation');
+  assert.deepEqual(h.context.quantities, [2, 1]);
+  await h.get('cancelUsePreviousProgram').fire('click');
+  assert.equal(h.get('previousProgramConfirmation').hidden, true);
+  assert.deepEqual(h.context.quantities, [2, 1], 'Cancellation preserves the captured program');
+
+  h.context.quantities = [0, 0]; h.context.ComparisonUI.refresh();
+  await h.get('usePreviousProgram').fire('click');
+  assert.deepEqual(Array.from(h.context.quantities), [4, 5], 'An empty program copies all matching previous quantities immediately');
+  assert.equal(h.get('qty-0').value, '4'); assert.equal(h.get('qty-1').value, '5');
+  assert.equal(h.totalUpdates(), 1);
+  assert.equal(h.get('usePreviousProgramStatus').dataset.state, 'success');
+  assert.equal(h.get('previousProgramConfirmation').hidden, true);
+  await h.get('usePreviousProgram').fire('click');
+  assert.equal(h.totalUpdates(), 1, 'Identical quantities produce a no-op');
+  assert.match(h.get('usePreviousProgramStatus').textContent, /mismas cantidades/);
+
+  h.context.quantities = [1, 2]; h.context.ComparisonUI.refresh();
+  await h.get('usePreviousProgram').fire('click');
+  assert.equal(h.get('previousProgramConfirmation').hidden, false);
+  await h.get('confirmUsePreviousProgram').fire('click');
+  assert.deepEqual(Array.from(h.context.quantities), [4, 5]);
+  assert.equal(h.totalUpdates(), 2);
+
+  h.context.quantities = [1, 1]; h.context.ComparisonUI.refresh();
+  await h.get('usePreviousProgram').fire('click');
+  await h.change('organization', 'Órgano B');
+  assert.equal(h.get('previousProgramConfirmation').hidden, true, 'Changing organization invalidates the replacement preview');
+  await h.get('confirmUsePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [1, 1]);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /no está vigente/);
+
+  await h.change('organization', 'Órgano A');
+  await h.get('usePreviousProgram').fire('click');
+  h.context.quantities[0] = 8; // Change without refresh: confirmation itself must revalidate.
+  await h.get('confirmUsePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1]);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /cantidades cambiaron/);
+  assert.equal(h.get('previousProgramConfirmation').hidden, true);
+
+  await h.get('usePreviousProgram').fire('click');
+  await h.change('endDate', '2027-11-30');
+  assert.equal(h.get('previousProgramConfirmation').hidden, true, 'Changing the period invalidates a preview');
+  await h.get('confirmUsePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1]);
+
+  await h.get('usePreviousProgram').fire('click');
+  void h.get('reloadReference').fire('click');
+  assert.equal(h.get('previousProgramConfirmation').hidden, true, 'Reloading a source invalidates a preview');
+  assert.equal(h.get('usePreviousProgram').disabled, true);
+  h.pending.at(-1).resolve(previous); await tick();
+  const special = clone(previous); special.records[0].quantities[2] = 3;
+  void h.get('reloadReference').fire('click'); h.pending.at(-1).resolve(special); await tick();
+  const updates = h.totalUpdates();
+  await h.get('usePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1], 'Special amounts block the whole copy, including supported levels');
+  assert.equal(h.totalUpdates(), updates);
+  assert.equal(h.get('previousProgramConfirmation').hidden, true);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /43,502\.32/);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /3 folios/);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /No se copió ningún folio/);
+
+  const ambiguous = clone(previous); ambiguous.records.push({ ...ambiguous.records[0], row: 10 });
+  void h.get('reloadReference').fire('click'); h.pending.at(-1).resolve(ambiguous); await tick();
+  assert.equal(h.get('usePreviousProgram').disabled, true);
+  await h.get('usePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1]);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /varias filas/);
+  void h.get('reloadReference').fire('click'); h.pending.at(-1).resolve(previous); await tick();
+  await h.change('startDate', '');
+  assert.equal(h.get('usePreviousProgram').disabled, true);
+  await h.get('usePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1]);
+  assert.match(h.get('usePreviousProgramStatus').textContent, /fechas válidas/);
+  await h.change('startDate', '2027-01-01');
+
+  let validations = 0;
+  h.context.ReportValidation = { getCurrentProgram() { validations++; throw Error('Folio fraccionario rechazado por validación global'); } };
+  h.context.ComparisonUI.refresh();
+  assert.equal(h.get('usePreviousProgram').disabled, true);
+  assert.throws(h.report, /Folio fraccionario/);
+  await h.get('usePreviousProgram').fire('click');
+  assert.deepEqual(h.context.quantities, [8, 1]);
+  assert.ok(validations >= 3, 'Available global report validation guards both reporting and copying');
+  delete h.context.ReportValidation;
+  h.context.ComparisonUI.refresh();
+  assert.equal(h.get('usePreviousProgram').disabled, false);
+}
+
+async function verifyCompatibleFunding() {
+  const h = harness();
+  const values = () => h.get('fundingType').options.map(option => option.value);
+  const originals = values();
+  const available = clone(dataset);
+  available.records = [
+    { organization: 'Órgano A', funding: 'FISCALES', quantities: [1, 0, 0], row: 3 },
+    { organization: 'Órgano A', funding: 'FISCALES_CF', quantities: [2, 0, 0], row: 4 },
+    { organization: 'Órgano B', funding: 'FEDERALES', quantities: [3, 0, 0], row: 5 },
+    { organization: 'Órgano B', funding: 'RECURSOS ESPECIALES', quantities: [4, 0, 0], row: 6 },
+  ];
+  await h.init();
+  assert.deepEqual(values(), originals, 'Program mode preserves every original funding option');
+  assert.deepEqual(h.referenceOrganizations.at(-1), []);
+  await h.change('fundingType', 'PROPIOS');
+  await h.mode('compare');
+  h.pending.at(-1).resolve(available); await tick();
+  assert.deepEqual(h.referenceOrganizations.at(-1), ['Órgano A', 'Órgano B']);
+  assert.equal(h.get('fundingType').value, 'PROPIOS', 'An incompatible current selection remains selected');
+  assert.deepEqual(values(), ['', 'FISCALES', 'FISCALES_CF', 'PROPIOS', 'OTRO']);
+  assert.equal(h.get('fundingCompatibilityMessage').dataset.state, 'error');
+  assert.match(h.get('fundingCompatibilityMessage').textContent, /se conserva|Se conserva/);
+  assert.equal(h.get('comparisonResults').hidden, true, 'Incompatible funding cannot become a zero-valued match');
+  await h.change('fundingType', '');
+  assert.equal(h.get('fundingType').value, '', 'Available funding is never auto-selected');
+  assert.deepEqual(values(), ['', 'FISCALES', 'FISCALES_CF', 'OTRO']);
+  await h.change('fundingType', 'FISCALES_CF');
+  assert.equal(h.report().record.quantities[0], 2, 'FISCALES_CF remains distinct from FISCALES');
+  assert.equal(h.get('fundingCompatibilityMessage').dataset.state, '');
+  await h.change('organization', '  ORGANO B  ');
+  assert.equal(h.get('fundingType').value, 'FISCALES_CF');
+  assert.deepEqual(values(), ['', 'FEDERALES', 'RECURSOS ESPECIALES', 'FISCALES_CF', 'OTRO']);
+  assert.equal(h.get('fundingCompatibilityMessage').dataset.state, 'error');
+  await h.change('fundingType', 'RECURSOS ESPECIALES');
+  assert.equal(h.report().record.quantities[0], 4, 'Source-only funding options can be selected');
+  await h.mode('program');
+  assert.ok(originals.every(value => values().includes(value)), 'Returning to program mode restores the whole general catalog');
+  assert.equal(h.get('fundingType').value, 'RECURSOS ESPECIALES', 'Restoring the catalog never resets a selected custom funding');
+  assert.equal(h.get('fundingCompatibilityMessage').hidden, true);
+  assert.deepEqual(h.referenceOrganizations.at(-1), []);
+  await h.mode('compare');
+  assert.deepEqual(h.referenceOrganizations.at(-1), [], 'The reference organizations stay cleared while loading');
+  h.pending.at(-1).resolve(available); await tick();
+  await h.change('organization', 'Órgano A');
+  await h.change('fundingType', 'OTRO');
+  await h.change('fundingOther', 'FISCALES_CF');
+  assert.equal(h.get('fundingType').value, 'OTRO');
+  assert.equal(h.report().record.quantities[0], 2, 'OTRO keeps manual capture while matching its actual funding value');
+  await h.change('organization', 'Sin registro');
+  assert.equal(h.get('fundingType').value, 'OTRO');
+  assert.equal(h.get('comparisonResults').hidden, true);
+  assert.match(h.get('fundingCompatibilityMessage').textContent, /no tiene financiamientos/);
+}
+
 async function main() {
   for (const id of ['newExerciseLabel', 'useFollowingYear', 'comparisonSourceDescription', 'comparisonMatchDescription']) {
     assert.ok(!script.includes(id), `Comparison code no longer references ${id}`);
@@ -356,6 +524,8 @@ async function main() {
   await verifyVisibleRows();
   await verifyAutomaticYears();
   await verifyPendingComments();
+  await verifyPreviousProgramCopy();
+  await verifyCompatibleFunding();
   // The period presets keep the selected new year while comparing exercises.
   const presetFunction = html.match(/function setPreset\(t\)\{[^\n]+\}/)?.[0];
   assert.ok(presetFunction, 'Expected the existing setPreset entry point');

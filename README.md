@@ -5,12 +5,14 @@ La aplicación tiene dos modos: **Calcular únicamente el programa** conserva la
 ## Comparar ejercicios
 
 1. Elija **Comparar con el ejercicio anterior** y seleccione el año de referencia. La configuración inicial incluye la [hoja de 2026](https://docs.google.com/spreadsheets/d/1MguY0TIou49ujhDJK5JSD_xXUDq_1uh5zNcjUUKHv0s/edit?gid=781973309).
-2. Seleccione organismo y financiamiento. La coincidencia ignora acentos, mayúsculas y diferencias de espacios; mantiene separados FISCALES, FISCALES_CF y los demás financiamientos. Los registros ausentes o duplicados se informan y no se convierten en ceros.
+2. Busque el organismo por nombre o acrónimo y selecciónelo. La búsqueda ignora acentos, mayúsculas y espacios, y conserva la selección actual aunque no coincida con el filtro. Al cargar el ejercicio anterior, también se incorporan sus organismos al selector. Para cada organismo se muestran los financiamientos con antecedente y la opción OTRO; si la selección actual no tiene antecedente, se conserva visible con un aviso para que pueda revisarla. FISCALES, FISCALES_CF y los demás financiamientos se mantienen separados. Los registros ausentes o duplicados se informan y no se convierten en ceros.
 3. Al seleccionar el ejercicio anterior, las fechas del programa se ajustan automáticamente al año siguiente conservando mes y día. Para la fuente de 2026, el nuevo programa corresponde a 2027; no hace falta seleccionar un segundo año. Ajuste las fechas de inicio y término dentro de ese periodo.
-4. Capture los folios del programa en el tabulador habitual. La tabla comparativa transforma las 28 columnas de la fuente en filas verticales y muestra sólo los montos con folios en alguno de los dos ejercicios. Los montos en cero en ambos se ocultan; los totales incluyen todos los datos.
+4. Capture los folios del programa o use **Usar ejercicio anterior como base**. La carga copia las cantidades del organismo y financiamiento seleccionados según sus montos mensuales. Si ya hay una captura distinta, permite conservarla o reemplazarla. Si existen folios en montos sin nivel equivalente, muestra los importes pendientes de revisión y no realiza una copia parcial. La tabla comparativa transforma las 28 columnas de la fuente en filas verticales y muestra sólo los montos con folios en alguno de los dos ejercicios. Los montos en cero en ambos se ocultan; los totales incluyen todos los datos.
 5. Guarde comentarios con el nombre de la persona encargada. En modo comparación, **Descargar PDF**, **Descargar Excel** y Ctrl+P incluyen la comparación y los comentarios guardados.
 
 Los campos **Nombre de la persona que valida** y **Nombre de quien firma** se capturan por separado. Puede repetir el mismo nombre en ambos; el nombre de quien firma aparece en el espacio de firma de los reportes.
+
+Antes de generar PDF, Excel o la vista de impresión se comprueban organismo, financiamiento, fechas y cantidades enteras no negativas. Un error indica el campo que debe corregirse. Los decimales, la notación exponencial y los valores capturados que no coincidan con el cálculo se rechazan antes de exportar. Un programa nuevo con cero folios es válido para analizar una reducción total. Las búsquedas y la copia de folios se realizan en el navegador, sin modificar las hojas de Google.
 
 La pestaña configurada debe seguir la estructura **CONCENTRADO POR NIVEL**: B1 = Órgano; C1 = Tipo de Financiamiento; D2:AE2 = montos mensuales; B3:B = organismo; C3:C = financiamiento; D3:AE = cantidades de folios. Se consultan hasta 10,000 filas, sin modificar la hoja. Las hojas deben permitir lectura pública sin iniciar sesión. La carga intenta CSV y, si el navegador restringe esa lectura, usa la respuesta de Google Visualization con un callback de duración limitada.
 
@@ -54,7 +56,7 @@ El diagnóstico de la comparación comprueba las cantidades de folios de cada ni
 
 La aplicación es estática y no requiere compilación, servicios de pago ni credenciales. GitHub Pages está disponible para repositorios públicos con GitHub Free; consulte la [documentación oficial](https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages).
 
-Publique la raíz del repositorio como origen de Pages. Deben incluirse `index.html`, `calculadora_de_honorarios_por_temporalidad_cdmx.html`, `comparison.css`, los archivos `comparison*.js`, `config-admin.js`, `exercises.json`, `report-excel.js`, `report-filename.js` y la carpeta `vendor/`. Todos los enlaces locales son relativos para admitir sitios alojados bajo una subruta de repositorio. Los datos se consultan directamente en Google; las configuraciones y comentarios locales no se escriben automáticamente al repositorio.
+Publique la raíz del repositorio como origen de Pages. Deben incluirse `index.html`, `calculadora_de_honorarios_por_temporalidad_cdmx.html`, `comparison.css`, los archivos `comparison*.js`, `config-admin.js`, `exercises.json`, `organization-picker.js`, `report-excel.js`, `report-filename.js`, `report-validation.js` y la carpeta `vendor/`. Todos los enlaces locales son relativos para admitir sitios alojados bajo una subruta de repositorio. Los datos se consultan directamente en Google; las configuraciones y comentarios locales no se escriben automáticamente al repositorio.
 
 ## Desarrollo local
 
@@ -88,4 +90,6 @@ node scripts/verify-comparison-source.cjs
 node scripts/verify-comparison-ui.cjs
 node scripts/verify-comparison-reports.cjs
 node scripts/verify-report-filenames.cjs
+node scripts/verify-organization-picker.cjs
+node scripts/verify-report-validation.cjs
 ```

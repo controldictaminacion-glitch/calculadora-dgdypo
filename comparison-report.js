@@ -29,6 +29,7 @@ function comparisonReportLevel(row) {
 }
 
 function buildComparisonExcelWorkbook(data = getComparisonReportData()) {
+  if (typeof ReportValidation !== 'undefined') ReportValidation.assertValid(data);
   if (typeof ExcelJS === 'undefined') throw Error('No se pudo cargar la biblioteca de Excel. Recargue la página.');
   const wb = new ExcelJS.Workbook();
   const analysis = comparisonReportAnalysis(data);
@@ -202,6 +203,7 @@ function buildComparisonExcelWorkbook(data = getComparisonReportData()) {
 }
 
 function buildComparisonPDFReport(data = getComparisonReportData()) {
+  if (typeof ReportValidation !== 'undefined') ReportValidation.assertValid(data);
   const PDF = window.jspdf && window.jspdf.jsPDF;
   if (!PDF) throw Error('No se pudo cargar la biblioteca PDF. Recargue la página.');
   const doc = new PDF({ orientation: 'landscape', unit: 'mm', format: 'letter', compress: true });
@@ -316,7 +318,9 @@ async function exportComparisonExcel() {
     const link = document.createElement('a'); link.href = objectURL; link.download = comparisonReportFileName(data, 'xlsx');
     document.body.appendChild(link); link.click(); link.remove();
   } catch (error) {
-    console.error(error); alert(error.message || 'No se pudo generar la comparación en Excel.');
+    console.error(error);
+    if (error.name === 'ReportValidationError' && typeof ReportValidation !== 'undefined') ReportValidation.showError(error);
+    else alert(error.message || 'No se pudo generar la comparación en Excel.');
   } finally {
     if (objectURL) setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
     if (button) { button.disabled = false; button.removeAttribute('aria-busy'); }
@@ -325,7 +329,11 @@ async function exportComparisonExcel() {
 
 function downloadComparisonPDF() {
   try { const data = getComparisonReportData(); buildComparisonPDFReport(data).save(comparisonReportFileName(data, 'pdf')); }
-  catch (error) { console.error(error); alert(error.message || 'No se pudo generar la comparación en PDF.'); }
+  catch (error) {
+    console.error(error);
+    if (error.name === 'ReportValidationError' && typeof ReportValidation !== 'undefined') ReportValidation.showError(error);
+    else alert(error.message || 'No se pudo generar la comparación en PDF.');
+  }
 }
 
 function prepareComparisonPrintReport() {
@@ -334,6 +342,7 @@ function prepareComparisonPrintReport() {
   report.className = 'print-report comparison-print-report';
   try {
     const data = getComparisonReportData(), esc = reportEscape, analysis = comparisonReportAnalysis(data);
+    if (typeof ReportValidation !== 'undefined') ReportValidation.assertValid(data);
     const rows = data.rows.filter(row => row.previousQuantity > 0 || row.currentQuantity > 0);
     const totals = data.totals;
     report.innerHTML = `<style>@media print { @page { size:letter landscape; margin:10mm; } .comparison-print-report .report-heading { padding-bottom:2mm; margin-bottom:2mm; } .comparison-print-report .report-heading h1 { font-size:16pt; } .comparison-print-report .report-parameters { padding:2mm; gap:1mm 3mm; margin-bottom:2mm; } .comparison-print-report .report-parameters dd { font-size:8pt; } .comparison-print-report h2 { font-size:9pt; margin-bottom:1mm; } .comparison-report-table { font-size:8pt; } .comparison-print-report .comparison-report-table thead th { font-size:8pt; text-align:center; padding:1mm; } .comparison-print-report .comparison-report-table td { padding:.65mm 1mm; white-space:normal; overflow-wrap:anywhere; } .comparison-report-note { white-space:pre-wrap; overflow-wrap:anywhere; margin:0 0 2mm; } .comparison-report-author { break-after:avoid; margin:2mm 0 1mm; font-weight:700; } .comparison-print-report .report-validation { margin-top:3mm; } .comparison-print-report .report-signature { margin-top:5mm; } .comparison-print-report .report-signer-name { font-size:8pt; text-align:center; overflow-wrap:anywhere; margin-top:1mm; } }</style>
@@ -345,6 +354,7 @@ function prepareComparisonPrintReport() {
       ${data.validatedBy || data.signatureName ? `<div class="report-validation"><div>${data.validatedBy ? `<h2>Validado por</h2><div class="report-validator">${esc(data.validatedBy)}</div>` : ''}</div><div><div class="report-signature">Firma</div>${data.signatureName ? `<div class="report-signer-name">${esc(data.signatureName)}</div>` : ''}</div></div>` : ''}
       <p class="report-timestamp">Elaborado el ${esc(comparisonReportDate(new Date()))}</p>`;
   } catch (error) {
+    if (error.name === 'ReportValidationError' && typeof ReportValidation !== 'undefined') ReportValidation.showError(error);
     // Prevent a stale successful comparison from being printed after a selection change.
     report.innerHTML = `<div class="report-heading"><h1>Comparación no disponible</h1></div><p>${reportEscape(error.message || 'Seleccione una fuente y una coincidencia válidas antes de imprimir.')}</p>`;
   }
