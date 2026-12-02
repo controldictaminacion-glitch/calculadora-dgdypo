@@ -92,7 +92,7 @@
     const fallbackWrap = el('organizationFallbackWrap');
     const fallbackShown = !!fallbackWrap && !fallbackWrap.classList?.contains?.('hidden');
     const data = {
-      organization, funding, startDate: value('startDate'), endDate: value('endDate'),
+      organization, funding, administrativeUnit: value('administrativeUnit'), startDate: value('startDate'), endDate: value('endDate'),
       days: typeof calculatedDays !== 'undefined' ? calculatedDays : root.calculatedDays,
       levels, rawQuantities,
       programYear: root.ComparisonUI?.getProgramYear?.() ?? null,

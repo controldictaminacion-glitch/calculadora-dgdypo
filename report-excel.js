@@ -9,6 +9,7 @@ function getExcelReportData() {
     organization,
     acronym: organizationAcronyms.get(normalizeOrganizationName(organization)) || '',
     funding: checked ? checked.funding : getFundingValue(),
+    administrativeUnit: checked ? checked.administrativeUnit : getAdministrativeUnitValue(),
     validatedBy: document.getElementById('validatedBy').value.trim(),
     signatureName: document.getElementById('signatureName')?.value.trim() || '',
     generatedAt: new Date(),
@@ -74,7 +75,7 @@ function buildExcelWorkbook(data = getExcelReportData()) {
     sheet.getRow(row).height = Math.max(25, Math.ceil(String(value || '').length / 120) * 16 + 8);
   }
   metadata(5, 'Organismo', data.organization);
-  metadata(6, 'Financiamiento', data.funding);
+  metadata(6, 'Financiamiento', `${data.funding}${data.administrativeUnit ? ` · Unidad Administrativa: ${data.administrativeUnit}` : ''}`);
   const serialDate = value => (Date.parse(`${value}T00:00:00Z`) - Date.UTC(1899, 11, 30)) / 86400000;
   sheet.getRow(7).values = ['Fecha de inicio', serialDate(data.startDate), 'Fecha de fin', serialDate(data.endDate), 'Días computados', data.days];
   styleRow(7);
