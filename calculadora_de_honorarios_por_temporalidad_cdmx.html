@@ -234,7 +234,7 @@ function preparePrintReport(){
   let report=document.getElementById('printReport');
   if(!report){report=document.createElement('article');report.id='printReport';report.className='print-report';report.setAttribute('aria-label','Reporte de honorarios para impresión');document.body.appendChild(report)}
   report.innerHTML=`<div class="report-heading"><div class="report-brand">GOBIERNO DE LA CIUDAD DE MÉXICO · DGDYPO</div><h1>Honorarios por temporalidad</h1><p>Reporte de niveles y folios seleccionados · Importes en pesos mexicanos (MXN)</p></div>
-    <dl class="report-parameters"><div class="report-organization"><dt>Organismo</dt><dd>${reportEscape(getOrganizationValue()||'Sin especificar')}</dd></div><div class="report-funding"><dt>Tipo de financiamiento</dt><dd>${reportEscape(getFundingValue()||'Sin especificar')}</dd></div><div><dt>Unidad Administrativa</dt><dd>${reportEscape(getAdministrativeUnitValue()||'Sin especificar')}</dd></div><div><dt>Fecha de inicio</dt><dd>${reportEscape(dateLabel('startDate'))}</dd></div><div><dt>Fecha de término</dt><dd>${reportEscape(dateLabel('endDate'))}</dd></div><div><dt>Días computados</dt><dd>${calculatedDays} días</dd></div></dl>
+    <dl class="report-parameters"><div class="report-organization"><dt>Organismo</dt><dd>${reportEscape(getOrganizationValue()||'Sin especificar')}</dd></div><div><dt>Unidad Administrativa</dt><dd>${reportEscape(getAdministrativeUnitValue()||'Sin especificar')}</dd></div><div class="report-funding"><dt>Tipo de financiamiento</dt><dd>${reportEscape(getFundingValue()||'Sin especificar')}</dd></div><div><dt>Fecha de inicio</dt><dd>${reportEscape(dateLabel('startDate'))}</dd></div><div><dt>Fecha de término</dt><dd>${reportEscape(dateLabel('endDate'))}</dd></div><div><dt>Días computados</dt><dd>${calculatedDays} días</dd></div></dl>
     <p class="report-rule">${reportEscape(document.getElementById('daysRuleNotice').textContent)}</p>
     <div class="report-summary"><div><span>Total de folios</span><strong>${folios.toLocaleString('es-MX')}</strong></div><div><span>Costo diario consolidado</span><strong>${formatMXN(daily)}</strong></div><div class="report-total"><span>Total de la temporalidad</span><strong>${formatMXN(grand)}</strong></div></div>
     <h2>Niveles y folios seleccionados</h2>
@@ -263,14 +263,16 @@ function buildPDFReport(){
   write('Honorarios por temporalidad',margin,24,19,guinda,'bold');
   write('Reporte de niveles y folios seleccionados. Importes en pesos mexicanos (MXN).',margin,30,8.5,gray);
   doc.setDrawColor(...gold);doc.setLineWidth(.7);doc.line(margin,33,width-margin,33);
-  const organization=wrapped(getOrganizationValue()||'Sin especificar',contentWidth-8),funding=wrapped(getFundingValue()||'Sin especificar',contentWidth-8);
-  const orgHeight=organization.length*4, fundingHeight=funding.length*4,metadataHeight=orgHeight+fundingHeight+28;
+  const organization=wrapped(getOrganizationValue()||'Sin especificar',contentWidth-8),administrativeUnit=wrapped(getAdministrativeUnitValue()||'Sin especificar',contentWidth-8),funding=wrapped(getFundingValue()||'Sin especificar',contentWidth-8);
+  const orgHeight=organization.length*4, administrativeUnitHeight=administrativeUnit.length*4, fundingHeight=funding.length*4,metadataHeight=orgHeight+administrativeUnitHeight+fundingHeight+24;
   let y=37;
   doc.setDrawColor(...line);doc.setLineWidth(.25);doc.roundedRect(margin,y,contentWidth,metadataHeight,2,2);
-  write('Organismo',margin+4,y+5,8,gray);write(organization,margin+4,y+10,9.5,ink,'bold');
-  const fundingY=y+orgHeight+11;
+  write('Organismo',margin+4,y+4,8,gray);write(organization,margin+4,y+8,9.5,ink,'bold');
+  const administrativeUnitY=y+orgHeight+7;
+  write('Unidad Administrativa',margin+4,administrativeUnitY,8,gray);write(administrativeUnit,margin+4,administrativeUnitY+5,9.5,ink,'bold');
+  const fundingY=administrativeUnitY+administrativeUnitHeight+7;
   write('Tipo de financiamiento',margin+4,fundingY,8,gray);write(funding,margin+4,fundingY+5,9.5,ink,'bold');
-  const datesY=y+metadataHeight-10,col=contentWidth/3;
+  const datesY=y+metadataHeight-8,col=contentWidth/3;
   [['Fecha de inicio',dateLabel('startDate')],['Fecha de término',dateLabel('endDate')],['Días computados',`${calculatedDays} días`]].forEach((item,i)=>{write(item[0],margin+4+col*i,datesY,8,gray);write(item[1],margin+4+col*i,datesY+5,9,ink,'bold')});
   y+=metadataHeight+5;
   write(document.getElementById('daysRuleNotice').textContent,margin,y,7.7,gray);
